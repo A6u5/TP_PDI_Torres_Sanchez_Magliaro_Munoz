@@ -1,46 +1,31 @@
-# TP2 - Problema 2: detección de patentes y segmentación de sus caracteres
-#
-# Datos del enunciado que se usan:
-#   - Relación de aspecto de cada caracter: alto/ancho entre 1.5 y 3.0.
-#   - Los caracteres forman grupos de 3.
-#   - La patente son dos grupos de 3 caracteres (6 en total, formato "ABC 123").
-#
-# Las patentes son de fondo negro y caracteres blancos (formato "ABC 123").
-#
-# Etapas (por cada imagen):
-#   A) Detección de la patente: se binariza, se buscan componentes conectadas con forma de
-#      caracter y se busca la secuencia de 6 que forme dos grupos de 3 alineados.
-#      La patente es el rectángulo que envuelve esos 6 caracteres (con un margen).
-#   B) Segmentación de los caracteres: cada uno de los 6 se recorta por separado.
+# TP2 - Problema 2: detección de patentes
+#   A) Busco 6 componentes con forma de caracter, alineadas en dos grupos de 3.
+#      La patente es el rectángulo que las envuelve.
+#   B) Recorto cada caracter por separado.
+# Patentes "ABC 123": caracteres blancos sobre fondo negro, aspecto alto/ancho 1.5-3.0.
 
-# Librerias:
+# Librerías
 import cv2
 import numpy as np
 import matplotlib.pyplot as plt
 from pathlib import Path
 
 
-# ---------------------------------------------------------------------------------------
 # PARÁMETROS
-# ---------------------------------------------------------------------------------------
-# Carpeta donde está este script (problema_2/)
 BASE_DIR = Path(__file__).resolve().parent
 
-# Carpeta donde están todas las patentes
-CARPETA_IMAGENES = BASE_DIR / "patentes"   # si no existe, se busca junto al script
+CARPETA_IMAGENES = BASE_DIR / "patentes"
 
-# Se prueba primero con criterios ESTRICTOS (los del enunciado). Si en una imagen no aparece
-# ninguna patente, se vuelve a intentar con criterios RELAJADOS (por ejemplo, caracteres un poco
-# deformados por la perspectiva o el desenfoque).
+# Primero los criterios del enunciado; si no aparece nada, unos más flojos.
 CRITERIOS = [
     {"nombre": "estricto",
-     "aspecto": (1.5, 3.0),        # alto/ancho de un caracter (dato del enunciado)
-     "relleno": (0.25, 0.90),      # fracción de su caja que ocupa un caracter
-     "tol_alto": 0.25,             # los 6 caracteres tienen alto parecido (+-25 %)
-     "tol_fila": 0.60,             # centros dentro de 60 % del alto (foto algo inclinada)
-     "salto_fila": 0.35,           # salto vertical máximo entre caracteres vecinos (x alto)
-     "ratio_grupos": 1.3,          # el hueco entre grupos debe ser > 1.3 x el mayor hueco interno
-     "ancho_max": 9},              # ancho máximo de la patente (x alto de caracter)
+     "aspecto": (1.5, 3.0),        # alto/ancho de un caracter
+     "relleno": (0.25, 0.90),      # cuánto de su caja ocupa
+     "tol_alto": 0.25,             # diferencia de alto entre caracteres
+     "tol_fila": 0.60,             # misma fila (x alto)
+     "salto_fila": 0.35,           # salto vertical entre vecinos (x alto)
+     "ratio_grupos": 1.3,          # hueco entre grupos vs hueco interno
+     "ancho_max": 9},              # ancho máximo de la patente (x alto)
     {"nombre": "relajado",
      "aspecto": (1.2, 3.8),
      "relleno": (0.20, 0.95),
@@ -51,27 +36,22 @@ CRITERIOS = [
      "ancho_max": 11},
 ]
 
-ALTO_MIN_REL = 0.015                  # alto mínimo de un caracter, relativo al alto de la imagen
-ALTO_MAX_REL = 0.20                   # alto máximo de un caracter, relativo al alto de la imagen
-MARGEN_X = 0.45                       # margen horizontal de la patente alrededor de los caracteres (x alto)
-MARGEN_Y = 0.35                       # margen vertical de la patente alrededor de los caracteres (x alto)
+ALTO_MIN_REL = 0.015                  # alto de un caracter relativo a la imagen
+ALTO_MAX_REL = 0.20
+MARGEN_X = 0.45                       # margen alrededor de los caracteres (x alto)
+MARGEN_Y = 0.35
 
-# Las patentes de este formato (ABC 123) tienen los caracteres BLANCOS sobre fondo NEGRO.
-# Se prueban varios umbrales globales (según la iluminación de cada foto cambia cuál separa
-# mejor) y también un umbral adaptativo (que se ajusta zona por zona: sombras, reflejos).
+# Según la iluminación cambia qué umbral sirve, así que pruebo varios (y uno adaptativo).
 UMBRALES = list(range(70, 231, 10))
 
-# Si en la imagen original no aparece la patente (caracteres muy chicos, de pocos píxeles de
-# ancho, que se rompen al binarizar), se repite la búsqueda ampliando la imagen.
+# Si los caracteres son muy chicos se rompen al binarizar: en ese caso se amplía la imagen.
 ESCALAS = [1, 2, 3]
 
 
-# ---------------------------------------------------------------------------------------
 # FUNCIONES AUXILIARES
-# ---------------------------------------------------------------------------------------
 
 def componentes_candidatas(binaria, alto_img, crit):
-    """Componentes conectadas con forma de caracter (aspecto y tamaño razonables)."""
+    """Componentes con forma de caracter."""
 
     num, _, stats, _ = cv2.connectedComponentsWithStats(binaria, connectivity=8)
     candidatas = []
@@ -86,7 +66,7 @@ def componentes_candidatas(binaria, alto_img, crit):
         alto_ok = ALTO_MIN_REL * alto_img <= h <= ALTO_MAX_REL * alto_img
         aspecto_ok = crit["aspecto"][0] <= aspecto <= crit["aspecto"][1]
 
-        # Un caracter ocupa una buena parte de su caja (descarta bordes y líneas finas).
+        # Descarta bordes y líneas finas
         relleno_ok = crit["relleno"][0] <= area / (w * h) <= crit["relleno"][1]
 
         if alto_ok and aspecto_ok and relleno_ok:
@@ -96,11 +76,7 @@ def componentes_candidatas(binaria, alto_img, crit):
 
 
 def mejor_secuencia(candidatas, crit, es_valida=None):
-    """Busca 6 caracteres alineados, de alto parecido, formando dos grupos de 3.
-
-    Devuelve (lista de 6 componentes ordenadas de izquierda a derecha, puntaje) o (None, inf).
-    El puntaje es menor cuanto más regular es la secuencia.
-    """
+    """Busca 6 caracteres alineados en dos grupos de 3. Devuelve (componentes, puntaje) o (None, inf)."""
 
     mejor, mejor_puntaje = None, np.inf
 
@@ -108,24 +84,23 @@ def mejor_secuencia(candidatas, crit, es_valida=None):
         alto = base["h"]
         cy_base = base["y"] + base["h"] / 2
 
-        # Vecinos: mismo alto y misma fila que la componente base.
+        # Vecinos de alto parecido y en la misma fila
         fila = [c for c in candidatas
                 if abs(c["h"] - alto) <= crit["tol_alto"] * alto
                 and abs((c["y"] + c["h"] / 2) - cy_base) <= crit["tol_fila"] * alto]
 
         fila.sort(key=lambda c: c["x"])
 
-        # Se prueba cada ventana de 6 componentes consecutivas de la fila.
+        # Pruebo cada ventana de 6
         for k in range(len(fila) - 5):
             ventana = fila[k:k + 6]
 
-            # Separación entre caracteres vecinos (borde derecho -> borde izquierdo siguiente).
+            # Huecos entre vecinos
             huecos = [ventana[i + 1]["x"] - (ventana[i]["x"] + ventana[i]["w"]) for i in range(5)]
 
             if min(huecos) < 0:
                 continue
 
-            # Alineación caracter a caracter (tolera una foto levemente inclinada).
             centros_y = [c["y"] + c["h"] / 2 for c in ventana]
 
             if max(abs(centros_y[i + 1] - centros_y[i]) for i in range(5)) > crit["salto_fila"] * alto:
@@ -133,25 +108,23 @@ def mejor_secuencia(candidatas, crit, es_valida=None):
 
             alto_medio = np.mean([c["h"] for c in ventana])
 
-            # Dos grupos de 3: los huecos dentro de cada grupo (0, 1 y 3, 4) son chicos
-            # y el hueco entre grupos (el 2) es claramente mayor.
+            # Dos grupos de 3: el hueco del medio tiene que ser claramente mayor
             dentro = [huecos[0], huecos[1], huecos[3], huecos[4]]
             entre = huecos[2]
 
             if entre <= crit["ratio_grupos"] * max(dentro):
                 continue
 
-            # La patente entera no puede ser demasiado ancha respecto de sus caracteres.
             ancho_total = ventana[-1]["x"] + ventana[-1]["w"] - ventana[0]["x"]
 
             if ancho_total > crit["ancho_max"] * alto_medio:
                 continue
 
-            # Verificación extra (contraste claro/oscuro de la patente).
+            # Evita falsos positivos (adoquines, rejillas)
             if es_valida is not None and not es_valida(ventana):
                 continue
 
-            # Puntaje: variación de altos + irregularidad de los huecos dentro de los grupos.
+            # Menor puntaje = secuencia más regular
             puntaje = (np.std([c["h"] for c in ventana]) / alto_medio
                        + np.std(dentro) / alto_medio)
 
@@ -161,15 +134,11 @@ def mejor_secuencia(candidatas, crit, es_valida=None):
     return mejor, mejor_puntaje
 
 
-CONTRASTE_MIN = 70   # diferencia mínima de brillo entre los caracteres (claros) y el fondo de la patente (oscuro)
+CONTRASTE_MIN = 70   # caracteres claros vs fondo oscuro
 
 
 def contraste_patente(gris, binaria, ventana):
-    """Brillo medio de los caracteres menos brillo medio del fondo que los rodea.
-
-    En una patente real los caracteres son claros y el fondo es negro, así que la diferencia
-    es grande. En falsos positivos (adoquines, rejillas, texturas) es mucho menor.
-    """
+    """Brillo de los caracteres menos brillo del fondo que los rodea (alto en una patente real)."""
 
     x0 = min(c["x"] for c in ventana)
     x1 = max(c["x"] + c["w"] for c in ventana)
@@ -179,7 +148,6 @@ def contraste_patente(gris, binaria, ventana):
     zona_gris = gris[y0:y1, x0:x1]
     zona_bin = binaria[y0:y1, x0:x1] > 0
 
-    # Píxeles de caracter: solo los de las cajas de las 6 componentes.
     es_caracter = np.zeros_like(zona_bin)
 
     for c in ventana:
@@ -187,7 +155,7 @@ def contraste_patente(gris, binaria, ventana):
 
     caracter = es_caracter & zona_bin
 
-    # Fondo: lo que queda dentro de la zona sin los caracteres (ni su borde).
+    # Fondo: la zona sin los caracteres ni su borde
     cerca = cv2.dilate(zona_bin.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
     fondo = ~cerca
 
@@ -198,15 +166,11 @@ def contraste_patente(gris, binaria, ventana):
 
 
 def generar_binarias(gris):
-    """Genera las imágenes binarias a probar (caracteres en blanco).
-
-    Para cada una se agrega una versión con una pequeña erosión, que separa caracteres
-    pegados entre sí o pegados al marco de la patente.
-    """
+    """Binarizaciones a probar. Cada una va también con una erosión leve, que separa caracteres pegados."""
 
     suave = cv2.GaussianBlur(gris, (3, 3), 0)
 
-    # Realce de contraste local: ayuda en fotos con poco contraste o sombras.
+    # CLAHE para fotos con poco contraste o sombras
     clahe = cv2.createCLAHE(clipLimit=3.0, tileGridSize=(8, 8))
     realzada = clahe.apply(suave)
 
@@ -228,7 +192,7 @@ def generar_binarias(gris):
 
 
 def detectar_caracteres(gris):
-    """Devuelve (6 caracteres, binaria usada, criterio usado) o (None, None, None)."""
+    """Devuelve (caracteres, binaria, criterio) o (None, None, None)."""
 
     alto_img = gris.shape[0]
     binarias = generar_binarias(gris)
@@ -252,7 +216,7 @@ def detectar_caracteres(gris):
 
 
 def procesar_imagen(ruta, mostrar=True):
-    """Aplica las dos etapas sobre una imagen. Devuelve (recorte_patente, lista_de_caracteres)."""
+    """Puntos A y B sobre una imagen. Devuelve (patente, caracteres)."""
 
     color = cv2.imread(str(ruta), cv2.IMREAD_COLOR)
 
@@ -262,7 +226,7 @@ def procesar_imagen(ruta, mostrar=True):
 
     gris = cv2.cvtColor(color, cv2.COLOR_BGR2GRAY)
 
-    # -------- A) DETECCIÓN DE LA PATENTE --------
+    # A) DETECCIÓN DE LA PATENTE
     caracteres = None
 
     for escala in ESCALAS:
@@ -278,15 +242,14 @@ def procesar_imagen(ruta, mostrar=True):
             if escala > 1:
                 print(f"  (los caracteres eran muy chicos: se amplió la imagen x{escala})")
 
-            # De acá en adelante se trabaja con la imagen en la escala donde se detectó.
+            # Sigo con la imagen en la escala donde se detectó
             color, gris = color_e, gris_e
             break
 
     if caracteres is None:
         print("  No se encontró una secuencia de 2 grupos de 3 caracteres.")
 
-        # Diagnóstico: se muestran los objetos que parecen caracteres (criterio relajado) en la
-        # binarización que más encontró, para ver qué falta (caracteres pegados, perdidos, etc.).
+        # Si no se encontró, muestro lo que parece caracter para ver qué falla
         mejor_n, mejores, nombre_mejor = 0, [], ""
 
         for nombre, bin_i in generar_binarias(gris):
@@ -317,7 +280,7 @@ def procesar_imagen(ruta, mostrar=True):
     y1 = max(c["y"] + c["h"] for c in caracteres)
     alto = np.mean([c["h"] for c in caracteres])
 
-    # Se agrega un margen para incluir el fondo blanco de la patente.
+    # Margen alrededor de los caracteres
     px0 = max(int(x0 - MARGEN_X * alto), 0)
     px1 = min(int(x1 + MARGEN_X * alto), gris.shape[1])
     py0 = max(int(y0 - MARGEN_Y * alto), 0)
@@ -329,9 +292,8 @@ def procesar_imagen(ruta, mostrar=True):
     img_deteccion = color.copy()
     cv2.rectangle(img_deteccion, (px0, py0), (px1, py1), (0, 255, 0), 2)
 
-    # -------- B) SEGMENTACIÓN DE CARACTERES --------
-    # Se vuelve a binarizar solo el recorte de la patente, con Otsu (más fino que el
-    # umbral global), y se recorta cada caracter por la caja detectada.
+    # B) SEGMENTACIÓN DE CARACTERES
+    # Otsu sobre el recorte y después cada caracter por su caja
     gris_patente = gris[py0:py1, px0:px1]
     _, binaria_patente = cv2.threshold(gris_patente, 0, 255,
                                        cv2.THRESH_BINARY + cv2.THRESH_OTSU)
@@ -397,9 +359,7 @@ def procesar_imagen(ruta, mostrar=True):
     return patente, recortes
 
 
-# ---------------------------------------------------------------------------------------
-# PROGRAMA PRINCIPAL: se aplica el algoritmo de forma cíclica a las 12 imágenes
-# ---------------------------------------------------------------------------------------
+# PROGRAMA PRINCIPAL
 
 if __name__ == "__main__":
 

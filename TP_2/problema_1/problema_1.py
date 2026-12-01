@@ -1,9 +1,7 @@
-# TP2 - Problema 1: detección y clasificación de monedas y dados
-#
-# Etapas:
-#   A) Segmentación: Canny + cierre morfológico + contornos + envolvente convexa -> máscara.
-#   B) Monedas vs dados (forma) y clasificación de monedas por color y tamaño + conteo.
-#   C) Lectura de la cara superior de cada dado (conteo de puntos) + conteo.
+# TP2 - Problema 1: monedas y dados
+#   A) Segmentación con Canny + Hough
+#   B) Monedas vs dados y clasificación de monedas por color y tamaño
+#   C) Valor de la cara superior de cada dado
 
 # Librerías
 import cv2
@@ -12,25 +10,28 @@ import matplotlib.pyplot as plt
 from pathlib import Path
 
 
-# ---------------------------------------------------------------------------------------
 # PARÁMETROS
-# ---------------------------------------------------------------------------------------
 
-# Carpeta donde está este script (problema_1/)
 BASE_DIR = Path(__file__).resolve().parent
 
-ESCALA = 0.65            # factor de reducción de la imagen (se aplica a color y a grises)
-AREA_MIN = 500           # área mínima (px, ya reducida la imagen) para no tomar ruido como objeto
-CIRC_MIN_MONEDA = 0.80   # área_objeto / área_del_círculo_mínimo_que_lo_envuelve (círculo ~1, cuadrado ~0.64)
-GAP_TAMANIO = 0.08       # salto relativo de radio a partir del cual se considera otro tipo de moneda
+ESCALA = 0.65            # reducción de la imagen
+AREA_MIN = 500           # área mínima de un objeto (px)
+CIRC_MIN_MONEDA = 0.80   # área / círculo envolvente (círculo ~1, cuadrado ~0.64)
+GAP_TAMANIO = 0.08       # salto de radio para separar tipos de moneda
+# Hough (px)
+HOUGH_R_MIN = 70
+HOUGH_R_MAX = 150
+HOUGH_MIN_DIST = 150     # distancia mínima entre centros
+HOUGH_PARAM2 = 50        # más alto = menos círculos falsos
+COBERTURA_MIN = 0.70     # área mínima (vs el círculo) para dar por buena la moneda de Canny
+
+ALARGAMIENTO_MAX = 2.0   # lado mayor / lado menor máximo de un punto de dado
 
 
-# ---------------------------------------------------------------------------------------
 # FUNCIONES AUXILIARES
-# ---------------------------------------------------------------------------------------
 
 def mostrar(imagen, titulo, es_color=False):
-    """Muestra una imagen sola en una figura (para informar cada etapa)."""
+    """Muestra una imagen en su propia figura."""
     plt.figure(figsize=(10, 6))
     if es_color:
         plt.imshow(cv2.cvtColor(imagen, cv2.COLOR_BGR2RGB))
@@ -43,17 +44,14 @@ def mostrar(imagen, titulo, es_color=False):
 
 
 def mascara_de(forma, hull):
-    """Máscara binaria (0/255) con la envolvente convexa rellena."""
+    """Máscara con la envolvente convexa rellena."""
     mascara = np.zeros(forma, dtype=np.uint8)
     cv2.drawContours(mascara, [hull], -1, 255, -1)
     return mascara
 
 
 def agrupar_por_tamanio(radios, gap=GAP_TAMANIO):
-    """Agrupa radios en tipos: ordena los radios y corta donde hay un salto relativo grande.
-
-    Devuelve una lista de enteros (el tipo de cada radio, 0 = el más chico).
-    """
+    """Ordena los radios y corta donde hay un salto grande. Devuelve el tipo de cada uno (0 = el más chico)."""
     orden = np.argsort(radios)
     tipos = np.zeros(len(radios), dtype=int)
     tipo_actual = 0
@@ -70,12 +68,9 @@ def agrupar_por_tamanio(radios, gap=GAP_TAMANIO):
     return tipos
 
 
-# ---------------------------------------------------------------------------------------
 # LECTURA DE LA IMAGEN
-# ---------------------------------------------------------------------------------------
 
-# Se lee a color (hace falta para distinguir monedas doradas / plateadas / bimetálicas)
-# y se obtiene la versión en grises. Ambas se reducen igual para que coincidan pixel a pixel.
+# A color, para después distinguir doradas de plateadas.
 img_color = cv2.imread(str(BASE_DIR / "monedas.jpg"), cv2.IMREAD_COLOR)
 
 if img_color is None:
@@ -86,44 +81,99 @@ img = cv2.cvtColor(img_color, cv2.COLOR_BGR2GRAY)
 
 mostrar(img, "Imagen original (grises, reducida)")
 
-# Un umbral global no sirve porque el fondo no es uniforme: por eso se trabaja con bordes.
+# El fondo no es uniforme, así que en vez de umbralizar se trabaja con bordes.
 
 
-# ---------------------------------------------------------------------------------------
 # ITEM A) SEGMENTACIÓN
-# ---------------------------------------------------------------------------------------
 
-# Blur gaussiano: reduce ruido y textura fina para que Canny no detecte bordes falsos.
+# Suavizado para que Canny no agarre la textura del fondo
 img_suave = cv2.GaussianBlur(img, (5, 5), 1)
 
-# Canny: bordes con histéresis (fuertes > 100; débiles entre 45 y 100 si se conectan a uno fuerte).
+# Canny
 img_canny = cv2.Canny(img_suave, 45, 100)
 
-# Cierre morfológico con elipse de 9x9: une los bordes cortados y deja contornos cerrados.
+# Cierre para unir bordes cortados
 kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
 img_cierre = cv2.morphologyEx(img_canny, cv2.MORPH_CLOSE, kernel)
 
-# Contornos externos (ignora lo de adentro: puntos de los dados, relieves de las monedas).
+# Solo contornos externos (ignora los puntos de los dados y los relieves)
 contornos, _ = cv2.findContours(img_cierre, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
 print("Cantidad total de contornos detectados:", len(contornos))
 
-# Descarto los contornos chicos (ruido). Me quedo con la envolvente convexa de cada objeto,
-# que rellena entrantes y agujeros y deja una forma sólida.
+# Descarto lo chico y me quedo con la envolvente convexa de cada objeto
 objetos = []
 
 for cnt in contornos:
     if cv2.contourArea(cnt) > AREA_MIN:
         objetos.append(cv2.convexHull(cnt))
 
+print("Objetos detectados con Canny:", len(objetos))
+
+# Hough
+# Canny a veces rompe las monedas oscuras y los pedazos terminan contando como dados.
+# Si un círculo de Hough no tiene una moneda completa adentro, cambio los pedazos por el círculo.
+img_mediana = cv2.medianBlur(img, 7)
+circulos = cv2.HoughCircles(img_mediana, cv2.HOUGH_GRADIENT, dp=1.2, minDist=HOUGH_MIN_DIST,
+                            param1=100, param2=HOUGH_PARAM2,
+                            minRadius=HOUGH_R_MIN, maxRadius=HOUGH_R_MAX)
+circulos = [] if circulos is None else np.round(circulos[0]).astype(int)
+print("Círculos detectados con Hough:", len(circulos))
+
+reemplazos = 0
+nuevos_objetos = []
+usados = set()
+
+for cx, cy, r in circulos:
+    area_circulo = np.pi * r ** 2
+
+    # Objetos cuyo centro cae dentro del círculo
+    adentro = []
+    for k, hull in enumerate(objetos):
+        m = cv2.moments(hull)
+        if k not in usados and m["m00"] > 0 and \
+                np.hypot(m["m10"] / m["m00"] - cx, m["m01"] / m["m00"] - cy) < r:
+            adentro.append(k)
+
+    usados.update(adentro)
+
+    # Sin límite superior: en las bimetálicas Hough a veces encuentra el círculo de adentro
+    completo = None
+    for k in adentro:
+        area = cv2.contourArea(objetos[k])
+        (_, _), r_min = cv2.minEnclosingCircle(objetos[k])
+        redondo = area / (np.pi * r_min ** 2) >= CIRC_MIN_MONEDA
+        if redondo and area >= COBERTURA_MIN * area_circulo:
+            completo = objetos[k]
+
+    if completo is not None:
+        nuevos_objetos.append(completo)
+    else:
+        circulo = cv2.ellipse2Poly((int(cx), int(cy)), (int(r), int(r)), 0, 0, 360, 5)
+        nuevos_objetos.append(circulo.reshape(-1, 1, 2).astype(np.int32))
+        reemplazos += 1
+
+# Lo que no cae en ningún círculo son los dados (salvo restos chicos)
+area_min_objeto = 0.25 * np.pi * HOUGH_R_MIN ** 2
+
+for k, hull in enumerate(objetos):
+    if k not in usados and cv2.contourArea(hull) >= area_min_objeto:
+        nuevos_objetos.append(hull)
+
+objetos = nuevos_objetos
+
+print("Monedas completadas con Hough:", reemplazos)
 print("Objetos detectados (monedas + dados):", len(objetos))
 
-# Máscara final: todos los objetos en blanco sobre negro.
+# Máscara final
 mascara_objetos = np.zeros_like(img)
 cv2.drawContours(mascara_objetos, objetos, -1, 255, -1)
 
-# Contornos sobre la imagen original, para comparar.
 img_contornos = img_color.copy()
 cv2.drawContours(img_contornos, objetos, -1, (255, 0, 0), 2)
+
+# Círculos de Hough en amarillo
+for cx, cy, r in circulos:
+    cv2.circle(img_contornos, (int(cx), int(cy)), int(r), (0, 255, 255), 1)
 
 plt.figure(figsize=(15, 5))
 
@@ -134,7 +184,7 @@ plt.axis("off")
 
 plt.subplot(1, 3, 2)
 plt.imshow(cv2.cvtColor(img_contornos, cv2.COLOR_BGR2RGB))
-plt.title("Objetos detectados")
+plt.title("Objetos detectados (azul) y círculos de Hough (amarillo)")
 plt.axis("off")
 
 plt.subplot(1, 3, 3)
@@ -146,9 +196,7 @@ plt.tight_layout()
 plt.show()
 
 
-# ---------------------------------------------------------------------------------------
 # ITEM B) MONEDAS vs DADOS Y CLASIFICACIÓN DE MONEDAS
-# ---------------------------------------------------------------------------------------
 
 monedas = []
 dados = []
@@ -157,8 +205,7 @@ for hull in objetos:
     area = cv2.contourArea(hull)
     (_, _), radio_min = cv2.minEnclosingCircle(hull)
 
-    # Qué fracción del círculo mínimo que lo envuelve ocupa el objeto:
-    # círculo ~ 1, cuadrado ~ 0.64 (aunque esté girado). Separa mejor que area/perimetro^2.
+    # Cuánto del círculo envolvente ocupa: círculo ~1, cuadrado ~0.64 aunque esté girado
     llenado = area / (np.pi * radio_min ** 2)
 
     if llenado >= CIRC_MIN_MONEDA:
@@ -175,19 +222,17 @@ cv2.drawContours(img_clasificada, dados, -1, (0, 0, 255), 3)
 mostrar(img_clasificada, "Monedas (verde) - Dados (rojo)", es_color=True)
 
 
-# --- Clasificación de las monedas por color y por tamaño ---
+# Clasificación de las monedas por color y por tamaño
 
-# Se mide el color en el espacio Lab: el canal b* va de azul a amarillo, así que las
-# monedas doradas tienen b* alto y las plateadas lo tienen bajo (cerca del gris del fondo).
-# En OpenCV (8 bits) el canal b* tiene un offset de 128.
+# Canal b* de Lab: alto en las doradas, bajo en las plateadas (en OpenCV está corrido 128)
 img_lab = cv2.cvtColor(img_color, cv2.COLOR_BGR2LAB)
 canal_b = img_lab[:, :, 2].astype(np.float32)
 
 filas, columnas = np.ogrid[:img.shape[0], :img.shape[1]]
 
-radios = []        # radio equivalente de cada moneda (sale del área)
-b_centro = []      # b* medio del centro de la moneda
-b_anillo = []      # b* medio del anillo exterior de la moneda
+radios = []        # radio equivalente (sale del área)
+b_centro = []
+b_anillo = []
 
 for hull in monedas:
     area = cv2.contourArea(hull)
@@ -196,8 +241,7 @@ for hull in monedas:
     (cx, cy), r = cv2.minEnclosingCircle(hull)
     distancia = np.sqrt((columnas - cx) ** 2 + (filas - cy) ** 2)
 
-    # Centro (r < 45%) y anillo (entre 70% y 92% del radio). Así las bimetálicas
-    # se distinguen: centro y borde de distinto color.
+    # Centro y anillo por separado, para reconocer las bimetálicas
     centro = distancia < 0.45 * r
     anillo = (distancia > 0.70 * r) & (distancia < 0.92 * r)
 
@@ -208,22 +252,18 @@ radios = np.array(radios)
 b_centro = np.array(b_centro)
 b_anillo = np.array(b_anillo)
 
-# Umbral automático (Otsu) entre "tira a amarillo" y "tira a gris" sobre el b* del anillo.
+# Umbral de color con Otsu sobre el b* del anillo
 valores = np.clip(b_anillo, 0, 255).astype(np.uint8).reshape(-1, 1)
 corte_otsu, _ = cv2.threshold(valores, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
 
-# Otsu devuelve el último valor de la clase baja; para no quedar justo en el borde se usa
-# el punto medio entre el promedio de la clase "gris" y el de la clase "amarilla".
+# Uso el punto medio entre las dos clases para no quedar justo en el borde
 grupo_gris = b_anillo[b_anillo <= corte_otsu]
 grupo_amarillo = b_anillo[b_anillo > corte_otsu]
 umbral_b = (grupo_gris.mean() + grupo_amarillo.mean()) / 2
 
 print(f"\nUmbral de color (b*) elegido automáticamente: {umbral_b:.1f}")
 
-# Categoría de color de cada moneda:
-#   plateada: anillo poco amarillo
-#   dorada:   anillo y centro amarillos
-#   bimetálica: anillo amarillo pero centro no (o al revés: distinto color entre centro y anillo)
+# Bimetálica = centro y anillo de distinto color
 categorias = []
 
 for bc, ba in zip(b_centro, b_anillo):
@@ -239,14 +279,14 @@ for bc, ba in zip(b_centro, b_anillo):
 
 categorias = np.array(categorias)
 
-# Dentro de cada categoría de color, se separa por tamaño (radio).
+# Dentro de cada color, separo por tamaño
 tipos = np.zeros(len(monedas), dtype=int)
 
 for cat in np.unique(categorias):
     indices = np.where(categorias == cat)[0]
     tipos[indices] = agrupar_por_tamanio(radios[indices])
 
-# Etiqueta final de cada moneda, p. ej. "dorada-1" (la más chica de las doradas), "dorada-2", ...
+# Etiqueta tipo "dorada-1" (la más chica de las doradas)
 etiquetas = [f"{categorias[i]}-{tipos[i] + 1}" for i in range(len(monedas))]
 
 print("\nClasificación de las monedas (tipo: cantidad, radio medio en px):")
@@ -260,13 +300,11 @@ for et in sorted(resumen):
 
 print("Total de monedas:", len(monedas))
 
-# Para poner el valor real de cada tipo (10 centavos, 50 centavos, 1 peso, etc.),
-# mirar la imagen y completar este diccionario con las etiquetas que salgan arriba:
-#
+# Si se quiere mostrar el valor real de cada tipo:
 # VALORES = {"plateada-1": "10 centavos", "dorada-1": "50 centavos", "bimetalica-1": "1 peso"}
 # etiquetas = [VALORES.get(et, et) for et in etiquetas]
 
-# Imagen con cada moneda rotulada.
+# Monedas rotuladas
 colores_cat = {"dorada": (0, 215, 255), "plateada": (200, 200, 200), "bimetalica": (255, 0, 255)}
 img_monedas = img_color.copy()
 
@@ -282,58 +320,90 @@ for hull, et, cat in zip(monedas, etiquetas, categorias):
 mostrar(img_monedas, "Tipos de monedas", es_color=True)
 
 
-# ---------------------------------------------------------------------------------------
 # ITEM C) LECTURA DE LOS DADOS
-# ---------------------------------------------------------------------------------------
+
+def cara_superior(img_gris, mascara):
+    """Máscara de la cara superior del dado.
+
+    Las caras laterales se ven un poco más oscuras, así que con un segundo Otsu sobre los
+    píxeles claros me quedo con la región más grande (y su envolvente, para no perder puntos del borde).
+    """
+
+    valores = img_gris[mascara > 0].reshape(-1, 1)
+    umbral_1, _ = cv2.threshold(valores, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+
+    claros = valores[valores > umbral_1].reshape(-1, 1)
+    umbral_2, _ = cv2.threshold(claros, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+
+    muy_claro = ((img_gris > umbral_2) & (mascara > 0)).astype(np.uint8) * 255
+    elipse = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
+    muy_claro = cv2.morphologyEx(muy_claro, cv2.MORPH_OPEN, elipse)
+
+    contornos_cara, _ = cv2.findContours(muy_claro, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    cara = np.zeros_like(mascara)
+
+    if contornos_cara:
+        mayor = max(contornos_cara, key=cv2.contourArea)
+        cv2.drawContours(cara, [cv2.convexHull(mayor)], -1, 255, -1)
+
+    return cara
+
 
 def contar_puntos(img_gris, hull):
-    """Cuenta los puntos de un dado. Devuelve (cantidad, máscara de puntos)."""
+    """Cuenta los puntos de la cara superior. Devuelve (cantidad, puntos, cara)."""
 
     mascara = mascara_de(img_gris.shape, hull)
     area_dado = cv2.contourArea(hull)
 
-    # Se erosiona la máscara para dejar afuera el borde del dado y su sombra.
+    # Erosiono para sacar el borde del dado y la sombra
     lado = int(np.sqrt(area_dado))
     k = max(3, int(0.06 * lado) | 1)   # tamaño impar
     mascara_interior = cv2.erode(mascara, np.ones((k, k), np.uint8))
 
+    # Cara superior, para no contar puntos de los costados
+    cara = cara_superior(img_gris, mascara_interior)
+
     valores_dado = img_gris[mascara_interior > 0].reshape(-1, 1)
 
-    # Otsu solo con los píxeles del dado: separa el blanco del dado de los puntos negros.
+    # Otsu solo con los píxeles del dado
     umbral, _ = cv2.threshold(valores_dado, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
     puntos = ((img_gris < umbral) & (mascara_interior > 0)).astype(np.uint8) * 255
 
-    # Apertura para sacar píxeles sueltos.
     puntos = cv2.morphologyEx(puntos, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
 
-    num, etiquetas_cc, stats, _ = cv2.connectedComponentsWithStats(puntos, connectivity=8)
+    num, etiquetas_cc, stats, centroides = cv2.connectedComponentsWithStats(puntos, connectivity=8)
 
     cantidad = 0
     puntos_validos = np.zeros_like(puntos)
 
     for i in range(1, num):
         area = stats[i, cv2.CC_STAT_AREA]
-        ancho = stats[i, cv2.CC_STAT_WIDTH]
-        alto = stats[i, cv2.CC_STAT_HEIGHT]
+        cx, cy = centroides[i]
 
-        # Un punto del dado es chico respecto del dado y aproximadamente redondo.
         tamanio_ok = 0.005 * area_dado < area < 0.10 * area_dado
-        forma_ok = 0.5 < ancho / alto < 2.0
 
-        if tamanio_ok and forma_ok:
+        # Los puntos de los costados se ven alargados (minAreaRect sirve aunque el dado esté girado)
+        pts = np.column_stack(np.where(etiquetas_cc == i))[:, ::-1].astype(np.float32)
+        (_, _), (w_r, h_r), _ = cv2.minAreaRect(pts)
+        alargamiento = max(w_r, h_r) / max(min(w_r, h_r), 1)
+        forma_ok = alargamiento <= ALARGAMIENTO_MAX
+
+        en_cara = cara[int(round(cy)), int(round(cx))] > 0
+
+        if tamanio_ok and forma_ok and en_cara:
             cantidad += 1
             puntos_validos[etiquetas_cc == i] = 255
 
-    return cantidad, puntos_validos
+    return cantidad, puntos_validos, cara
 
 
 img_dados = img_color.copy()
 valores_dados = []
 
-plt.figure(figsize=(4 * max(len(dados), 1), 4))
+plt.figure(figsize=(4 * max(len(dados), 1), 8))
 
 for n, hull in enumerate(dados):
-    valor, puntos_validos = contar_puntos(img, hull)
+    valor, puntos_validos, cara = contar_puntos(img, hull)
     valores_dados.append(valor)
 
     print(f"Dado {n + 1}: cara superior = {valor}")
@@ -345,9 +415,14 @@ for n, hull in enumerate(dados):
     cv2.putText(img_dados, str(valor), (x, y - 8), cv2.FONT_HERSHEY_SIMPLEX, 1.0,
                 (0, 255, 255), 2, cv2.LINE_AA)
 
-    plt.subplot(1, len(dados), n + 1)
+    plt.subplot(2, len(dados), n + 1)
+    plt.imshow(cara[y:y + h, x:x + w], cmap="gray")
+    plt.title(f"Dado {n + 1}: cara superior")
+    plt.axis("off")
+
+    plt.subplot(2, len(dados), len(dados) + n + 1)
     plt.imshow(puntos_validos[y:y + h, x:x + w], cmap="gray")
-    plt.title(f"Dado {n + 1}: {valor}")
+    plt.title(f"Dado {n + 1}: {valor} puntos")
     plt.axis("off")
 
 plt.tight_layout()
