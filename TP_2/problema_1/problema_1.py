@@ -106,9 +106,11 @@ mostrar(img, "Imagen original (grises, reducida)", "01_original.png")
 
 # Suavizado para que Canny no agarre la textura del fondo
 img_suave = cv2.GaussianBlur(img, (5, 5), 1)
+mostrar(img_suave, "Suavizado gaussiano 5x5", "02_suavizado.png")
 
 # Canny
 img_canny = cv2.Canny(img_suave, 45, 100)
+mostrar(img_canny, "Bordes con Canny (umbrales 45 y 100)", "03_canny.png")
 
 # Cierre para unir bordes cortados
 kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
@@ -211,7 +213,7 @@ plt.title("Máscara")
 plt.axis("off")
 
 plt.tight_layout()
-finalizar_figura("02_segmentacion.png")
+finalizar_figura("04_segmentacion.png")
 
 
 # ITEM B) MONEDAS vs DADOS Y CLASIFICACIÓN DE MONEDAS
@@ -237,7 +239,7 @@ print("Dados detectados:", len(dados))
 img_clasificada = img_color.copy()
 cv2.drawContours(img_clasificada, monedas, -1, (0, 255, 0), 3)
 cv2.drawContours(img_clasificada, dados, -1, (0, 0, 255), 3)
-mostrar(img_clasificada, "Monedas (verde) - Dados (rojo)", "03_monedas_y_dados.png", es_color=True)
+mostrar(img_clasificada, "Monedas (verde) - Dados (rojo)", "05_monedas_y_dados.png", es_color=True)
 
 
 # Clasificación de las monedas por color y por tamaño
@@ -245,6 +247,7 @@ mostrar(img_clasificada, "Monedas (verde) - Dados (rojo)", "03_monedas_y_dados.p
 # Canal b* de Lab: alto en las doradas, bajo en las plateadas (en OpenCV está corrido 128)
 img_lab = cv2.cvtColor(img_color, cv2.COLOR_BGR2LAB)
 canal_b = img_lab[:, :, 2].astype(np.float32)
+mostrar(canal_b, "Canal b* de Lab (más claro = más amarillo)", "06_canal_b.png")
 
 filas, columnas = np.ogrid[:img.shape[0], :img.shape[1]]
 
@@ -335,7 +338,7 @@ for hull, et, cat in zip(monedas, etiquetas, categorias):
     cv2.putText(img_monedas, et, (x - 10, y - 6), cv2.FONT_HERSHEY_SIMPLEX, 1.0,
                 (255, 255, 255), 2, cv2.LINE_AA)
 
-mostrar(img_monedas, "Tipos de monedas", "04_tipos_de_monedas.png", es_color=True)
+mostrar(img_monedas, "Tipos de monedas", "07_tipos_de_monedas.png", es_color=True)
 
 
 # ITEM C) LECTURA DE LOS DADOS
@@ -368,7 +371,7 @@ def cara_superior(img_gris, mascara):
 
 
 def contar_puntos(img_gris, hull):
-    """Cuenta los puntos de la cara superior. Devuelve (cantidad, puntos, cara)."""
+    """Cuenta los puntos de la cara superior. Devuelve (cantidad, puntos válidos, cara, binarización)."""
 
     mascara = mascara_de(img_gris.shape, hull)
     area_dado = cv2.contourArea(hull)
@@ -412,16 +415,16 @@ def contar_puntos(img_gris, hull):
             cantidad += 1
             puntos_validos[etiquetas_cc == i] = 255
 
-    return cantidad, puntos_validos, cara
+    return cantidad, puntos_validos, cara, puntos
 
 
 img_dados = img_color.copy()
 valores_dados = []
 
-plt.figure(figsize=(4 * max(len(dados), 1), 8))
+plt.figure(figsize=(4 * max(len(dados), 1), 11))
 
 for n, hull in enumerate(dados):
-    valor, puntos_validos, cara = contar_puntos(img, hull)
+    valor, puntos_validos, cara, binarizacion = contar_puntos(img, hull)
     valores_dados.append(valor)
 
     print(f"Dado {n + 1}: cara superior = {valor}")
@@ -433,23 +436,28 @@ for n, hull in enumerate(dados):
     cv2.putText(img_dados, str(valor), (x, y - 8), cv2.FONT_HERSHEY_SIMPLEX, 1.0,
                 (0, 255, 255), 2, cv2.LINE_AA)
 
-    plt.subplot(2, len(dados), n + 1)
+    plt.subplot(3, len(dados), n + 1)
     plt.imshow(cara[y:y + h, x:x + w], cmap="gray")
     plt.title(f"Dado {n + 1}: cara superior")
     plt.axis("off")
 
-    plt.subplot(2, len(dados), len(dados) + n + 1)
+    plt.subplot(3, len(dados), len(dados) + n + 1)
+    plt.imshow(binarizacion[y:y + h, x:x + w], cmap="gray")
+    plt.title(f"Dado {n + 1}: antes de filtrar")
+    plt.axis("off")
+
+    plt.subplot(3, len(dados), 2 * len(dados) + n + 1)
     plt.imshow(puntos_validos[y:y + h, x:x + w], cmap="gray")
     plt.title(f"Dado {n + 1}: {valor} puntos")
     plt.axis("off")
 
 plt.tight_layout()
-finalizar_figura("05_caras_y_puntos.png")
+finalizar_figura("08_caras_y_puntos.png")
 
 print("\nCantidad de dados:", len(dados))
 print("Valores de las caras superiores:", valores_dados)
 
-mostrar(img_dados, "Dados con el valor de su cara superior", "06_valor_de_dados.png", es_color=True)
+mostrar(img_dados, "Dados con el valor de su cara superior", "09_valor_de_dados.png", es_color=True)
 
 if GUARDAR:
     print(f"Figuras guardadas en: {CARPETA_RESULTADOS}")

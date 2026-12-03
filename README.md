@@ -163,7 +163,7 @@ fondo de intensidad no uniforme:
   El valor de cada tipo se asigna con la tabla `VALORES` (no se lee de la moneda).
 - **C) Dados:** aísla la cara superior de cada dado y cuenta sus puntos.
 
-Figuras generadas: `01_original.png` a `06_valor_de_dados.png`.
+Figuras generadas: `01_original.png` a `09_valor_de_dados.png`.
 
 ## Problema 2 — Detección de patentes
 
