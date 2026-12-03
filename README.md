@@ -1,11 +1,12 @@
-# TRABAJO PRÁCTICO N° 1 - Año 2026 - 2° Semestre
-# Procesamiendo de imagenes
+# Procesamiento de Imágenes I - IA 4.4
+Trabajos prácticos del año 2026, 2° semestre.
 
-Consigna completa en [TUIA_PDI_TP1_2026_C2.pdf](TUIA_PDI_TP1_2026_C2.pdf).
+| Trabajo | Carpeta | Consigna |
+|---|---|---|
+| TP N° 1 | [TP_1/](TP_1/) | [TUIA_PDI_TP1_2026_C2.pdf](TP_1/TUIA_PDI_TP1_2026_C2.pdf) |
+| TP N° 2 | [TP_2/](TP_2/) | [TUIA_PDI_TP2_2026_C2.pdf](TP_2/TUIA_PDI_TP2_2026_C2.pdf) |
 
-
-
-# Alumnos
+## Alumnos
 
 * Agustín Torres
 * Facundo Ángel Magliaro
@@ -40,19 +41,22 @@ Instalá las dependencias de [requirements.txt](requirements.txt):
 pip install -r requirements.txt
 ```
 
-## Ejecución
+# Trabajo Práctico N° 1
+
+### Ejecución
 
 ```bash
+cd TP_1
 python main.py
 ```
 
 `main.py` corre ambos problemas de forma secuencial (primero el problema 1, después el
 problema 2) y guarda todas las salidas en disco. No abre ninguna ventana emergente.
 
-## Estructura
+### Estructura
 
 ```
-TP1_PDI_Torres_Sanchez_Magliaro/
+TP_1/
 ├── datos/                       # imágenes de entrada (provistas por la cátedra)
 │   ├── Imagen_con_detalles_escondidos.tif
 │   └── planillas/
@@ -70,9 +74,9 @@ Las carpetas `imagenes_problema1/`, `imagenes_problema2/` y `csv/` se crean sola
 correr `main.py` si no existen. Los archivos que generan tienen siempre el mismo
 nombre, así que cada corrida sobrescribe los resultados de la anterior.
 
-## Problema 1 — Ecualización local de histograma
+### Problema 1 — Ecualización local de histograma
 
-[problema1.py](problema1.py) implementa `ecualizacion_local_hist(img, M, N=None)`, que
+[problema1.py](TP_1/problema1.py) implementa `ecualizacion_local_hist(img, M, N=None)`, que
 recorre la imagen con una ventana deslizante de `M x N` píxeles y, para cada píxel
 central, calcula el histograma de su ventana y usa la CDF de ese histograma para
 remapear su nivel de gris. Se usa para revelar detalles ocultos por bajo contraste en
@@ -87,9 +91,9 @@ remapear su nivel de gris. Se usa para revelar detalles ocultos por bajo contras
 - `c_comparacion_ventanas.png`: grilla con el resultado de los seis tamaños de ventana,
   para analizar cómo influye el tamaño de ventana sobre el resultado.
 
-## Problema 2 — Validación de planillas de calificaciones
+### Problema 2 — Validación de planillas de calificaciones
 
-[problema2.py](problema2.py) procesa planillas de calificaciones escaneadas
+[problema2.py](TP_1/problema2.py) procesa planillas de calificaciones escaneadas
 (`datos/planillas/grade_sheet_<id>.png`), detecta su grilla a partir de las líneas
 horizontales y verticales, y valida el contenido de cada celda contando sus componentes
 conectadas (caracteres) y palabras.
@@ -110,3 +114,66 @@ conectadas (caracteres) y palabras.
 (`grade_sheet_1.png` a `grade_sheet_4.png`), informando por consola la cantidad de
 registros válidos de cada una y generando su CSV y su imagen de no aprobados
 correspondientes.
+
+# Trabajo Práctico N° 2
+
+## Ejecución
+
+```bash
+cd TP_2
+python main.py
+```
+
+`main.py` corre el problema 1 y después el problema 2. Cada uno también se puede ejecutar
+por separado:
+
+```bash
+python problema_1/problema_1.py
+python problema_2/problema_2.py
+```
+
+Cada script informa los resultados por consola y guarda las figuras de las etapas en su
+carpeta `resultados/`, que se reescribe en cada corrida. Para verlas en ventanas en lugar
+de guardarlas, poner `GUARDAR = False` al principio del script.
+
+## Estructura
+
+```
+TP_2/
+├── problema_1/
+│   ├── monedas.jpg              # imagen de entrada
+│   ├── problema_1.py
+│   └── resultados/              # figuras generadas
+├── problema_2/
+│   ├── patentes/                # img01.png … img12.png
+│   ├── problema_2.py
+│   └── resultados/              # figuras generadas
+└── main.py                      # ejecuta ambos problemas
+```
+
+## Problema 1 — Detección y clasificación de monedas y dados
+
+[problema_1.py](TP_2/problema_1/problema_1.py) trabaja sobre `monedas.jpg`, que tiene un
+fondo de intensidad no uniforme:
+
+- **A) Segmentación:** suavizado, Canny, cierre morfológico y envolvente convexa de los
+  contornos externos, con la transformada de Hough como respaldo para monedas incompletas.
+- **B) Monedas:** separa monedas de dados según cuánto ocupa cada objeto de su círculo
+  envolvente. Clasifica las monedas por color (canal b* de Lab) y tamaño, y las cuenta.
+  El valor de cada tipo se asigna con la tabla `VALORES` (no se lee de la moneda).
+- **C) Dados:** aísla la cara superior de cada dado y cuenta sus puntos.
+
+Figuras generadas: `01_original.png` a `06_valor_de_dados.png`.
+
+## Problema 2 — Detección de patentes
+
+[problema_2.py](TP_2/problema_2/problema_2.py) procesa las 12 imágenes de `patentes/`:
+
+- **A) Detección:** prueba distintas binarizaciones y busca 6 componentes con forma de
+  caracter, alineadas en dos grupos de 3. La patente es el rectángulo que las envuelve.
+  Si no hay un resultado con el criterio estricto, amplía la imagen antes de quedarse con
+  uno del criterio relajado.
+- **B) Caracteres:** recorta cada uno de los 6 caracteres de la patente detectada.
+
+Figuras generadas por imagen: `imgNN_etapas.png` e `imgNN_caracteres.png`. Si no se
+detecta la patente, se genera `imgNN_no_detectada.png`.

@@ -13,6 +13,8 @@ from pathlib import Path
 # PARÁMETROS
 
 BASE_DIR = Path(__file__).resolve().parent
+CARPETA_RESULTADOS = BASE_DIR / "resultados"
+GUARDAR = True           # True: guarda las figuras; False: las muestra en pantalla
 
 ESCALA = 0.65            # reducción de la imagen
 AREA_MIN = 500           # área mínima de un objeto (px)
@@ -30,8 +32,19 @@ ALARGAMIENTO_MAX = 2.0   # lado mayor / lado menor máximo de un punto de dado
 
 # FUNCIONES AUXILIARES
 
-def mostrar(imagen, titulo, es_color=False):
-    """Muestra una imagen en su propia figura."""
+def finalizar_figura(nombre):
+    """Guarda la figura actual en la carpeta de resultados, o la muestra."""
+
+    if GUARDAR:
+        CARPETA_RESULTADOS.mkdir(exist_ok=True)
+        plt.savefig(CARPETA_RESULTADOS / nombre, dpi=150)
+        plt.close()
+    else:
+        plt.show()
+
+
+def mostrar(imagen, titulo, nombre, es_color=False):
+    """Muestra o guarda una imagen en su propia figura."""
     plt.figure(figsize=(10, 6))
     if es_color:
         plt.imshow(cv2.cvtColor(imagen, cv2.COLOR_BGR2RGB))
@@ -40,7 +53,7 @@ def mostrar(imagen, titulo, es_color=False):
     plt.title(titulo)
     plt.axis("off")
     plt.tight_layout()
-    plt.show()
+    finalizar_figura(nombre)
 
 
 def mascara_de(forma, hull):
@@ -70,6 +83,11 @@ def agrupar_por_tamanio(radios, gap=GAP_TAMANIO):
 
 # LECTURA DE LA IMAGEN
 
+# Borro las figuras de la corrida anterior para que no queden resultados viejos
+if GUARDAR:
+    for anterior in CARPETA_RESULTADOS.glob("0*.png"):
+        anterior.unlink()
+
 # A color, para después distinguir doradas de plateadas.
 img_color = cv2.imread(str(BASE_DIR / "monedas.jpg"), cv2.IMREAD_COLOR)
 
@@ -79,7 +97,7 @@ if img_color is None:
 img_color = cv2.resize(img_color, None, fx=ESCALA, fy=ESCALA, interpolation=cv2.INTER_AREA)
 img = cv2.cvtColor(img_color, cv2.COLOR_BGR2GRAY)
 
-mostrar(img, "Imagen original (grises, reducida)")
+mostrar(img, "Imagen original (grises, reducida)", "01_original.png")
 
 # El fondo no es uniforme, así que en vez de umbralizar se trabaja con bordes.
 
@@ -193,7 +211,7 @@ plt.title("Máscara")
 plt.axis("off")
 
 plt.tight_layout()
-plt.show()
+finalizar_figura("02_segmentacion.png")
 
 
 # ITEM B) MONEDAS vs DADOS Y CLASIFICACIÓN DE MONEDAS
@@ -219,7 +237,7 @@ print("Dados detectados:", len(dados))
 img_clasificada = img_color.copy()
 cv2.drawContours(img_clasificada, monedas, -1, (0, 255, 0), 3)
 cv2.drawContours(img_clasificada, dados, -1, (0, 0, 255), 3)
-mostrar(img_clasificada, "Monedas (verde) - Dados (rojo)", es_color=True)
+mostrar(img_clasificada, "Monedas (verde) - Dados (rojo)", "03_monedas_y_dados.png", es_color=True)
 
 
 # Clasificación de las monedas por color y por tamaño
@@ -289,6 +307,10 @@ for cat in np.unique(categorias):
 # Etiqueta tipo "dorada-1" (la más chica de las doradas)
 etiquetas = [f"{categorias[i]}-{tipos[i] + 1}" for i in range(len(monedas))]
 
+# Valor real de cada tipo
+VALORES = {"plateada-1": "10 centavos", "dorada-1": "50 centavos", "bimetalica-1": "1 peso"}
+etiquetas = [VALORES.get(et, et) for et in etiquetas]
+
 print("\nClasificación de las monedas (tipo: cantidad, radio medio en px):")
 resumen = {}
 
@@ -300,10 +322,6 @@ for et in sorted(resumen):
 
 print("Total de monedas:", len(monedas))
 
-# Si se quiere mostrar el valor real de cada tipo:
-# VALORES = {"plateada-1": "10 centavos", "dorada-1": "50 centavos", "bimetalica-1": "1 peso"}
-# etiquetas = [VALORES.get(et, et) for et in etiquetas]
-
 # Monedas rotuladas
 colores_cat = {"dorada": (0, 215, 255), "plateada": (200, 200, 200), "bimetalica": (255, 0, 255)}
 img_monedas = img_color.copy()
@@ -312,12 +330,12 @@ for hull, et, cat in zip(monedas, etiquetas, categorias):
     cv2.drawContours(img_monedas, [hull], -1, colores_cat[cat], 3)
 
     x, y, w, h = cv2.boundingRect(hull)
-    cv2.putText(img_monedas, et, (x - 10, y - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.5,
-                (0, 0, 0), 3, cv2.LINE_AA)
-    cv2.putText(img_monedas, et, (x - 10, y - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.5,
-                (255, 255, 255), 1, cv2.LINE_AA)
+    cv2.putText(img_monedas, et, (x - 10, y - 6), cv2.FONT_HERSHEY_SIMPLEX, 1.0,
+                (0, 0, 0), 5, cv2.LINE_AA)
+    cv2.putText(img_monedas, et, (x - 10, y - 6), cv2.FONT_HERSHEY_SIMPLEX, 1.0,
+                (255, 255, 255), 2, cv2.LINE_AA)
 
-mostrar(img_monedas, "Tipos de monedas", es_color=True)
+mostrar(img_monedas, "Tipos de monedas", "04_tipos_de_monedas.png", es_color=True)
 
 
 # ITEM C) LECTURA DE LOS DADOS
@@ -426,9 +444,12 @@ for n, hull in enumerate(dados):
     plt.axis("off")
 
 plt.tight_layout()
-plt.show()
+finalizar_figura("05_caras_y_puntos.png")
 
 print("\nCantidad de dados:", len(dados))
 print("Valores de las caras superiores:", valores_dados)
 
-mostrar(img_dados, "Dados con el valor de su cara superior", es_color=True)
+mostrar(img_dados, "Dados con el valor de su cara superior", "06_valor_de_dados.png", es_color=True)
+
+if GUARDAR:
+    print(f"Figuras guardadas en: {CARPETA_RESULTADOS}")

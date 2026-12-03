@@ -16,6 +16,10 @@ BASE_DIR = Path(__file__).resolve().parent
 
 CARPETA_IMAGENES = BASE_DIR / "patentes"
 
+CARPETA_RESULTADOS = BASE_DIR / "resultados"
+GUARDAR = True                        # True: guarda las figuras; False: las muestra en pantalla
+
+
 # Primero los criterios del enunciado; si no aparece nada, unos más flojos.
 CRITERIOS = [
     {"nombre": "estricto",
@@ -49,6 +53,18 @@ ESCALAS = [1, 2, 3]
 
 
 # FUNCIONES AUXILIARES
+
+
+def finalizar_figura(nombre):
+    """Guarda la figura actual en la carpeta de resultados, o la muestra."""
+
+    if GUARDAR:
+        CARPETA_RESULTADOS.mkdir(exist_ok=True)
+        plt.savefig(CARPETA_RESULTADOS / nombre, dpi=150)
+        plt.close()
+    else:
+        plt.show()
+
 
 def componentes_candidatas(binaria, alto_img, crit):
     """Componentes con forma de caracter."""
@@ -228,6 +244,7 @@ def procesar_imagen(ruta, mostrar=True):
 
     # A) DETECCIÓN DE LA PATENTE
     caracteres = None
+    elegido = None
 
     for escala in ESCALAS:
         if escala == 1:
@@ -236,15 +253,21 @@ def procesar_imagen(ruta, mostrar=True):
             color_e = cv2.resize(color, None, fx=escala, fy=escala, interpolation=cv2.INTER_CUBIC)
             gris_e = cv2.cvtColor(color_e, cv2.COLOR_BGR2GRAY)
 
-        caracteres, binaria, criterio = detectar_caracteres(gris_e)
+        encontrados, binaria_e, criterio_e = detectar_caracteres(gris_e)
 
-        if caracteres is not None:
-            if escala > 1:
-                print(f"  (los caracteres eran muy chicos: se amplió la imagen x{escala})")
+        # Un resultado relajado queda como respaldo: se sigue buscando uno estricto
+        if encontrados is not None and (elegido is None or criterio_e == "estricto"):
+            elegido = (escala, color_e, gris_e, encontrados, binaria_e, criterio_e)
 
-            # Sigo con la imagen en la escala donde se detectó
-            color, gris = color_e, gris_e
-            break
+            if criterio_e == "estricto":
+                break
+
+    if elegido is not None:
+        # Sigo con la imagen en la escala donde se detectó
+        escala, color, gris, caracteres, binaria, criterio = elegido
+
+        if escala > 1:
+            print(f"  (se amplió la imagen x{escala} para segmentar mejor los caracteres)")
 
     if caracteres is None:
         print("  No se encontró una secuencia de 2 grupos de 3 caracteres.")
@@ -270,7 +293,7 @@ def procesar_imagen(ruta, mostrar=True):
             plt.imshow(cv2.cvtColor(diag, cv2.COLOR_BGR2RGB))
             plt.title(f"{ruta.name}: patente NO detectada (rojo = objetos con forma de caracter)")
             plt.axis("off")
-            plt.show()
+            finalizar_figura(f"{ruta.stem}_no_detectada.png")
 
         return None, []
 
@@ -343,18 +366,18 @@ def procesar_imagen(ruta, mostrar=True):
         plt.axis("off")
 
         plt.tight_layout()
-        plt.show()
+        finalizar_figura(f"{ruta.stem}_etapas.png")
 
         plt.figure(figsize=(8, 2.5))
 
         for n, recorte in enumerate(recortes):
             plt.subplot(1, 6, n + 1)
-            plt.imshow(recorte, cmap="gray")
+            plt.imshow(np.pad(recorte, 3), cmap="gray", vmin=0, vmax=255)
             plt.title(f"Car. {n + 1}")
             plt.axis("off")
 
         plt.tight_layout()
-        plt.show()
+        finalizar_figura(f"{ruta.stem}_caracteres.png")
 
     return patente, recortes
 
@@ -365,6 +388,10 @@ if __name__ == "__main__":
 
     carpeta = CARPETA_IMAGENES if CARPETA_IMAGENES.exists() else BASE_DIR
     detectadas = 0
+    # Borro las figuras de la corrida anterior para que no queden resultados viejos
+    if GUARDAR:
+        for anterior in CARPETA_RESULTADOS.glob("img*.png"):
+            anterior.unlink()
 
     for n in range(1, 13):
         ruta = carpeta / f"img{n:02d}.png"
@@ -381,3 +408,6 @@ if __name__ == "__main__":
         print()
 
     print(f"Patentes detectadas: {detectadas} de 12")
+    
+    if GUARDAR:
+        print(f"Figuras guardadas en: {CARPETA_RESULTADOS}")
