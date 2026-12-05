@@ -1,5 +1,5 @@
-# Dependencias de TP_1 y TP_2
-# Probado en TP_2 con Python 3.13.1, numpy 2.5.2, matplotlib 3.11.1 y OpenCV 5.0.0
+# Dependencias de TP_1, TP_2 y TP_3
+# Probado en TP_2 y TP_3 con Python 3.13, numpy 2.5.2, matplotlib 3.11.1 y OpenCV 5.0.0
 opencv-python
 numpy
 matplotlib
