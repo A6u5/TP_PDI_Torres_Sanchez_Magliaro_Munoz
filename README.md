@@ -16,7 +16,8 @@ Trabajos prácticos del año 2026, 2° semestre.
 
 ## Instalación
 
-Crea el entorno virtual dentro de la carpeta de tu proyecto:
+Creá el entorno virtual en la raíz del repositorio (en Windows, si `python3` no existe,
+usá `python`):
 
 ```bash
 python3 -m venv .venv
@@ -36,13 +37,21 @@ source .venv/bin/activate
 source .venv/Scripts/activate
 ```
 
+* En Windows (PowerShell):
+
+```powershell
+.venv\Scripts\Activate.ps1
+```
+
 Instalá las dependencias de [requirements.txt](requirements.txt):
 
 ```bash
 pip install -r requirements.txt
 ```
 
-# Trabajo Práctico N° 1
+Los comandos de ejecución de cada trabajo práctico parten de la raíz del repositorio.
+
+## Trabajo Práctico N° 1
 
 ### Ejecución
 
@@ -68,7 +77,8 @@ TP_1/
 ├── csv/                         # resultados de validación del problema 2 (se regeneran en cada corrida)
 ├── problema1.py
 ├── problema2.py
-└── main.py                      # orquesta la ejecución de ambos problemas
+├── main.py                      # orquesta la ejecución de ambos problemas
+└── Informe.pdf
 ```
 
 Las carpetas `imagenes_problema1/`, `imagenes_problema2/` y `csv/` se crean solas al
@@ -113,12 +123,12 @@ conectadas (caracteres) y palabras.
 
 `main.py` corre este proceso de forma cíclica sobre las cuatro planillas
 (`grade_sheet_1.png` a `grade_sheet_4.png`), informando por consola la cantidad de
-registros válidos de cada una y generando su CSV y su imagen de no aprobados
-correspondientes.
+registros válidos de cada una y generando su CSV y su imagen de no aprobados. Si en una
+planilla no hay alumnos no aprobados, esa imagen no se genera.
 
-# Trabajo Práctico N° 2
+## Trabajo Práctico N° 2
 
-## Ejecución
+### Ejecución
 
 ```bash
 cd TP_2
@@ -137,7 +147,7 @@ Cada script informa los resultados por consola y guarda las figuras de las etapa
 carpeta `resultados/`, que se reescribe en cada corrida. Para verlas en ventanas en lugar
 de guardarlas, poner `GUARDAR = False` al principio del script.
 
-## Estructura
+### Estructura
 
 ```
 TP_2/
@@ -149,10 +159,11 @@ TP_2/
 │   ├── patentes/                # img01.png … img12.png
 │   ├── problema_2.py
 │   └── resultados/              # figuras generadas
-└── main.py                      # ejecuta ambos problemas
+├── main.py                      # ejecuta ambos problemas
+└── Informe_TP2.pdf
 ```
 
-## Problema 1 — Detección y clasificación de monedas y dados
+### Problema 1 — Detección y clasificación de monedas y dados
 
 [problema_1.py](TP_2/problema_1/problema_1.py) trabaja sobre `monedas.jpg`, que tiene un
 fondo de intensidad no uniforme:
@@ -166,12 +177,12 @@ fondo de intensidad no uniforme:
 
 Figuras generadas: `01_original.png` a `09_valor_de_dados.png`.
 
-## Problema 2 — Detección de patentes
+### Problema 2 — Detección de patentes
 
 [problema_2.py](TP_2/problema_2/problema_2.py) procesa las 12 imágenes de `patentes/`:
 
 - **A) Detección:** prueba distintas binarizaciones y busca 6 componentes con forma de
-  caracter, alineadas en dos grupos de 3. La patente es el rectángulo que las envuelve.
+  carácter, alineadas en dos grupos de 3. La patente es el rectángulo que las envuelve.
   Si no hay un resultado con el criterio estricto, amplía la imagen antes de quedarse con
   uno del criterio relajado.
 - **B) Caracteres:** recorta cada uno de los 6 caracteres de la patente detectada.
@@ -179,9 +190,9 @@ Figuras generadas: `01_original.png` a `09_valor_de_dados.png`.
 Figuras generadas por imagen: `imgNN_etapas.png` e `imgNN_caracteres.png`. Si no se
 detecta la patente, se genera `imgNN_no_detectada.png`.
 
-# Trabajo Práctico N° 3
+## Trabajo Práctico N° 3
 
-## Ejecución
+### Ejecución
 
 ```bash
 cd TP_3
@@ -194,11 +205,12 @@ Hay que ejecutarlo desde la carpeta `TP_3`, porque las rutas de `material/` y
 guarda todas las salidas en `resultados/`, que se crea sola si no existe. Los archivos
 tienen siempre el mismo nombre, así que cada corrida sobrescribe los de la anterior.
 
-A diferencia de los TP anteriores, este script sí abre ventanas: una con el video que se
-está procesando y una figura con las etapas del primer frame. La tecla `q` interrumpe el
-video en curso (en ese caso el video de salida queda incompleto).
+A diferencia de los TP anteriores, este script abre ventanas por defecto: una con el video
+que se está procesando y una figura con las etapas del primer frame de cada video. La tecla
+`q` interrumpe el video en curso (en ese caso el video de salida queda incompleto). Al
+terminar, el script finaliza recién cuando se cierran las figuras.
 
-## Estructura
+### Estructura
 
 ```
 TP_3/
@@ -212,10 +224,11 @@ TP_3/
 │   ├── ruta_1_etapas.png
 │   ├── ruta_2_etapas.png
 │   └── etapas/                  # una imagen por etapa del primer frame de cada video
-└── problema.py
+├── problema.py
+└── Informe_TP3.pdf
 ```
 
-## Problema — Detección de carril
+### Problema — Detección de carril
 
 [problema.py](TP_3/problema.py) detecta las dos líneas que delimitan el carril por el que
 circula el auto en `ruta_1.mp4` y `ruta_2.mp4` (960x540, cámara fija dentro del auto) y

@@ -66,86 +66,86 @@ def finalizar_figura(nombre):
         plt.show()
 
 
-def componentes_candidatas(binaria, alto_img, crit):
+def componentes_candidatas(binaria, alto_img, crit): # crit itera sobre CRITERIOS en una funcion mas abajo
     """Componentes con forma de caracter."""
 
-    num, _, stats, _ = cv2.connectedComponentsWithStats(binaria, connectivity=8)
+    num, _, stats, _ = cv2.connectedComponentsWithStats(binaria, connectivity=8) # num=cant manchas, stats=tabla con x,y,ancho,alto y área
     candidatas = []
 
-    for i in range(1, num):
+    for i in range(1, num): #inicia en 1 porque 0 es el fondo
         x, y, w, h, area = stats[i]
 
-        if w == 0:
+        if w == 0: # Evita divisiones por cero
             continue
 
-        aspecto = h / w
-        alto_ok = ALTO_MIN_REL * alto_img <= h <= ALTO_MAX_REL * alto_img
-        aspecto_ok = crit["aspecto"][0] <= aspecto <= crit["aspecto"][1]
+        aspecto = h / w # auxiliar: alto/ancho
+        alto_ok = ALTO_MIN_REL * alto_img <= h <= ALTO_MAX_REL * alto_img # ALTO_ definidos por nosotros al inicio
+        aspecto_ok = crit["aspecto"][0] <= aspecto <= crit["aspecto"][1] # compara con los valores de aspecto del criterio (estricto primero, sino relajado)
 
         # Descarta bordes y líneas finas
-        relleno_ok = crit["relleno"][0] <= area / (w * h) <= crit["relleno"][1]
+        relleno_ok = crit["relleno"][0] <= area / (w * h) <= crit["relleno"][1] # qué fracción de la caja del componente está ocupada por píxeles blancos
 
-        if alto_ok and aspecto_ok and relleno_ok:
-            candidatas.append({"x": int(x), "y": int(y), "w": int(w), "h": int(h)})
+        if alto_ok and aspecto_ok and relleno_ok: # si cumple con las copndiciones (alto, aspecto y relleno)
+            candidatas.append({"x": int(x), "y": int(y), "w": int(w), "h": int(h)}) # se guardan: x,y (esquina sup izq), w,h (ancho y alto)
 
-    return candidatas
+    return candidatas # que son las cajas con posibles caracteres
 
 
 def mejor_secuencia(candidatas, crit, es_valida=None):
     """Busca 6 caracteres alineados en dos grupos de 3. Devuelve (componentes, puntaje) o (None, inf)."""
 
-    mejor, mejor_puntaje = None, np.inf
+    mejor, mejor_puntaje = None, np.inf # inicia con mejor_puntaje = infinito para que cualquier puntaje sea menor
 
-    for base in candidatas:
-        alto = base["h"]
-        cy_base = base["y"] + base["h"] / 2
+    for base in candidatas: # itera sobre las cajas candidatas (base)
+        alto = base["h"] # toma su alto
+        cy_base = base["y"] + base["h"] / 2 # calcula centro en coordenada y
 
         # Vecinos de alto parecido y en la misma fila
-        fila = [c for c in candidatas
-                if abs(c["h"] - alto) <= crit["tol_alto"] * alto
-                and abs((c["y"] + c["h"] / 2) - cy_base) <= crit["tol_fila"] * alto]
+        fila = [c for c in candidatas # armamos una fila que se queda con las cajas candidatas que:
+                if abs(c["h"] - alto) <= crit["tol_alto"] * alto # tenga un alto similar al base 
+                and abs((c["y"] + c["h"] / 2) - cy_base) <= crit["tol_fila"] * alto] # su centro vertical está cerca del base (es decir, misma fila)
 
-        fila.sort(key=lambda c: c["x"])
+        fila.sort(key=lambda c: c["x"]) # Ordena la fila de izq a der por la coordenada x. Así las candidatas quedan en el orden de la patente.
 
-        # Pruebo cada ventana de 6
-        for k in range(len(fila) - 5):
+        # Pruebo cada ventana de 6 (para chequear que haya 6 caracteres y no más o menos)
+        for k in range(len(fila) - 5): # inicia en 0 y termina en len(fila)-5 para que haya 6 elementos en la ventana
             ventana = fila[k:k + 6]
 
             # Huecos entre vecinos
             huecos = [ventana[i + 1]["x"] - (ventana[i]["x"] + ventana[i]["w"]) for i in range(5)]
 
-            if min(huecos) < 0:
+            if min(huecos) < 0: # no puede haber huecos negativos (superposición de cajas)
                 continue
 
-            centros_y = [c["y"] + c["h"] / 2 for c in ventana]
+            centros_y = [c["y"] + c["h"] / 2 for c in ventana] # centros verticales de cada caja
 
             if max(abs(centros_y[i + 1] - centros_y[i]) for i in range(5)) > crit["salto_fila"] * alto:
-                continue
+                continue # descarta si hay un salto vertical entre vecinos mayor al permitido por el criterio (patente -> misma fila)
 
-            alto_medio = np.mean([c["h"] for c in ventana])
+            alto_medio = np.mean([c["h"] for c in ventana]) # alto promedio de los 6 caracteres
 
             # Dos grupos de 3: el hueco del medio tiene que ser claramente mayor
             dentro = [huecos[0], huecos[1], huecos[3], huecos[4]]
             entre = huecos[2]
 
-            if entre <= crit["ratio_grupos"] * max(dentro):
-                continue
+            if entre <= crit["ratio_grupos"] * max(dentro): 
+                continue # descarta si el hueco entre los grupos no es suficientemente mayor que los huecos dentro
 
-            ancho_total = ventana[-1]["x"] + ventana[-1]["w"] - ventana[0]["x"]
-
+            ancho_total = ventana[-1]["x"] + ventana[-1]["w"] - ventana[0]["x"] # ancho total de la patente (desde el borde izq del 1er caracter hasta el der del último)
+            # se evaluan las proporciones anccho-alto
             if ancho_total > crit["ancho_max"] * alto_medio:
                 continue
 
             # Evita falsos positivos (adoquines, rejillas)
-            if es_valida is not None and not es_valida(ventana):
+            if es_valida is not None and not es_valida(ventana): # funcion definida más abajo, chequea el contraste entre caracteres y fondo
                 continue
 
             # Menor puntaje = secuencia más regular
             puntaje = (np.std([c["h"] for c in ventana]) / alto_medio
-                       + np.std(dentro) / alto_medio)
+                       + np.std(dentro) / alto_medio) # puede haber varias secuencias de caracteres en una foto. Evaluareos todos
 
             if puntaje < mejor_puntaje:
-                mejor, mejor_puntaje = ventana, puntaje
+                mejor, mejor_puntaje = ventana, puntaje # actualizamos la mejor secuencia y su puntaje
 
     return mejor, mejor_puntaje
 
@@ -153,107 +153,107 @@ def mejor_secuencia(candidatas, crit, es_valida=None):
 CONTRASTE_MIN = 70   # caracteres claros vs fondo oscuro
 
 
-def contraste_patente(gris, binaria, ventana):
+def contraste_patente(gris, binaria, ventana): # Esta función es el es_valida que se pasa a mejor_secuencia
     """Brillo de los caracteres menos brillo del fondo que los rodea (alto en una patente real)."""
+    # Rectangulo minimo que contiene todos los caracteres
+    x0 = min(c["x"] for c in ventana) # borde izq
+    x1 = max(c["x"] + c["w"] for c in ventana) # borde der
+    y0 = min(c["y"] for c in ventana) # borde sup
+    y1 = max(c["y"] + c["h"] for c in ventana) # borde inf
 
-    x0 = min(c["x"] for c in ventana)
-    x1 = max(c["x"] + c["w"] for c in ventana)
-    y0 = min(c["y"] for c in ventana)
-    y1 = max(c["y"] + c["h"] for c in ventana)
+    zona_gris = gris[y0:y1, x0:x1] # recorte de la imagen en escala de grises
+    zona_bin = binaria[y0:y1, x0:x1] > 0 # recorte de la imagen binaria (True = caracter, False = fondo)
 
-    zona_gris = gris[y0:y1, x0:x1]
-    zona_bin = binaria[y0:y1, x0:x1] > 0
+    es_caracter = np.zeros_like(zona_bin) # matriz booleana del mismo tamaño que zona_bin, inicializada en False
 
-    es_caracter = np.zeros_like(zona_bin)
-
-    for c in ventana:
+    for c in ventana: # marca con True los píxeles que corresponden a cada caracter
         es_caracter[c["y"] - y0:c["y"] - y0 + c["h"], c["x"] - x0:c["x"] - x0 + c["w"]] = True
 
-    caracter = es_caracter & zona_bin
+    caracter = es_caracter & zona_bin # se queda con los pixeles del caracter que son blancos (True) en la binaria.
 
-    # Fondo: la zona sin los caracteres ni su borde
-    cerca = cv2.dilate(zona_bin.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
-    fondo = ~cerca
+    # Fondo: la zona sin los caracteres ni su borde (Se hace dilatación para no incluir en el fondo los píxeles del borde de los caracteres, que son grises intermedios por el suavizado y falsearían el promedio.)
+    cerca = cv2.dilate(zona_bin.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0 # kernel de 5×5 engorda lo blanco de la binaria 2 píxeles hacia c/lado. Así cubre los caracteres y su borde.
+    fondo = ~cerca # invierte la mascara y nos devuelve el fondo (True = fondo, False = caracter o borde)
 
-    if caracter.sum() == 0 or fondo.sum() == 0:
+    if caracter.sum() == 0 or fondo.sum() == 0: # si no hay pixeles de caracter o de fondo, no se puede calcular el contraste
         return 0.0
 
-    return float(zona_gris[caracter].mean() - zona_gris[fondo].mean())
+    return float(zona_gris[caracter].mean() - zona_gris[fondo].mean()) # devuelve el contraste promedio entre caracter y fondo
 
 
-def generar_binarias(gris):
+def generar_binarias(gris): # arma muchas versiones binarias de la misma imagen, porque no se sabe de antemano qué umbral funciona mejor
     """Binarizaciones a probar. Cada una va también con una erosión leve, que separa caracteres pegados."""
 
-    suave = cv2.GaussianBlur(gris, (3, 3), 0)
+    suave = cv2.GaussianBlur(gris, (3, 3), 0) # suavizado para reducir ruido
 
-    # CLAHE para fotos con poco contraste o sombras
-    clahe = cv2.createCLAHE(clipLimit=3.0, tileGridSize=(8, 8))
-    realzada = clahe.apply(suave)
+    # CLAHE para fotos con poco contraste o sombras (Contrast Limited Adaptive Histogram Equalization -> mejora el contraste local)
+    clahe = cv2.createCLAHE(clipLimit=3.0, tileGridSize=(8, 8)) # bloques de 8x8 píxeles, clipLimit comno tope de histograma para limitar el contraste
+    realzada = clahe.apply(suave) # se aplica el CLAHE sobre la imagen suavizada en grises
 
-    binarias = []
+    binarias = [] # va a guardar (nombre, binaria) de cada binarización
 
-    for origen in (suave, realzada):
-        for umbral in UMBRALES:
-            binarias.append((f"umbral {umbral}", (origen > umbral).astype(np.uint8) * 255))
+    for origen in (suave, realzada): # para cada una de las 2 versiones de la imagen
+        for umbral in UMBRALES: # prueba con los umbrales declarados al inicio del notebook
+            binarias.append((f"umbral {umbral}", (origen > umbral).astype(np.uint8) * 255)) # guarda la binaria (True = 255, False = 0) y el nombre de la binarización (ej: "umbral 120")
 
-        for bloque in (15, 25, 41):
-            adaptativa = cv2.adaptiveThreshold(origen, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
-                                               cv2.THRESH_BINARY, bloque, -10)
+        for bloque in (15, 25, 41): # probamos calcular un umbral distinto para cada píxel, según su entorno
+            adaptativa = cv2.adaptiveThreshold(origen, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, # vecinos más cercanos pesan más que los lejanos
+                                               cv2.THRESH_BINARY, bloque, -10) # THRESH_BINARY: un píxel es blanco si es > que su umbral local. -10: la constante C de OpenCV.
             binarias.append((f"adaptativo {bloque}", adaptativa))
 
-    elemento = cv2.getStructuringElement(cv2.MORPH_RECT, (2, 2))
-    con_erosion = [(nombre + " + erosión", cv2.erode(b, elemento)) for nombre, b in binarias]
+    elemento = cv2.getStructuringElement(cv2.MORPH_RECT, (2, 2)) # crea un elemento estructurante: un cuadradito de 2×2 que actúa como "sello" que recorre la imagen.
+    con_erosion = [(nombre + " + erosión", cv2.erode(b, elemento)) for nombre, b in binarias] # erosiona: los píxeles blancos que no tengan vecinos blancos se vuelven negros. Separa caracteres pegados.
 
-    return binarias + con_erosion
+    return binarias + con_erosion # Devuelve las dos listas. En total son por cada origen: 17 umbrales + 3 adaptativos = 20, por 2 orígenes = 40, más las 40 erosionadas = 80 binarizaciones por imagen.
 
 
-def detectar_caracteres(gris):
+def detectar_caracteres(gris): # junta todas las demsa funciones (recibe imagen en gris)
     """Devuelve (caracteres, binaria, criterio) o (None, None, None)."""
 
-    alto_img = gris.shape[0]
-    binarias = generar_binarias(gris)
+    alto_img = gris.shape[0] # obtiene el alto de la imagen que toma la funcion que sigue
+    binarias = generar_binarias(gris) # llama a la funcion que devuelve 80 binarizaciones de la misma imagen
 
-    for crit in CRITERIOS:
+    for crit in CRITERIOS: # recorre criterios: 1ro estricto, 2do relajado
         mejor, mejor_puntaje, mejor_binaria = None, np.inf, None
 
-        for nombre, binaria in binarias:
-            candidatas = componentes_candidatas(binaria, alto_img, crit)
-            secuencia, puntaje = mejor_secuencia(
+        for nombre, binaria in binarias: # por cada binarizacion:
+            candidatas = componentes_candidatas(binaria, alto_img, crit) # busca las cajas candidatas
+            secuencia, puntaje = mejor_secuencia( # llama a la funcion que elige la mejor secuencia de 6 caracteres alineados en 2 grupos de 3
                 candidatas, crit,
                 es_valida=lambda v, b=binaria: contraste_patente(gris, b, v) >= CONTRASTE_MIN)
 
-            if secuencia is not None and puntaje < mejor_puntaje:
+            if secuencia is not None and puntaje < mejor_puntaje: # si el puntaje de la secuencia es mejor que el mejor puntaje hasta ahora, actualiza los valores
                 mejor, mejor_puntaje, mejor_binaria = secuencia, puntaje, binaria
 
-        if mejor is not None:
+        if mejor is not None: # si con crit estricto no se encontro nada, sigue con relajado
             return mejor, mejor_binaria, crit["nombre"]
 
-    return None, None, None
+    return None, None, None # ningun criterio encontro nada
 
 
-def procesar_imagen(ruta, mostrar=True):
+def procesar_imagen(ruta, mostrar=True): # funcion principal que llama a todas las demas funciones para procesar la imagen y devolver la patente y los caracteres
     """Puntos A y B sobre una imagen. Devuelve (patente, caracteres)."""
 
-    color = cv2.imread(str(ruta), cv2.IMREAD_COLOR)
+    color = cv2.imread(str(ruta), cv2.IMREAD_COLOR) #lectura imagen
 
-    if color is None:
+    if color is None: # erorr: no existe la imagen
         print(f"  No se pudo leer {ruta.name}")
         return None, []
 
-    gris = cv2.cvtColor(color, cv2.COLOR_BGR2GRAY)
+    gris = cv2.cvtColor(color, cv2.COLOR_BGR2GRAY) # imagen en grises
 
     # A) DETECCIÓN DE LA PATENTE
     caracteres = None
     elegido = None
 
-    for escala in ESCALAS:
+    for escala in ESCALAS: # definidas al inicio del notebook: 1, 2 y 3. Si los caracteres son muy chicos se amplía la imagen.
         if escala == 1:
             color_e, gris_e = color, gris
         else:
             color_e = cv2.resize(color, None, fx=escala, fy=escala, interpolation=cv2.INTER_CUBIC)
             gris_e = cv2.cvtColor(color_e, cv2.COLOR_BGR2GRAY)
 
-        encontrados, binaria_e, criterio_e = detectar_caracteres(gris_e)
+        encontrados, binaria_e, criterio_e = detectar_caracteres(gris_e) # llama a la funcion que junta las demas funciones y devuelve los caracteres, la binaria y el criterio usado
 
         # Un resultado relajado queda como respaldo: se sigue buscando uno estricto
         if encontrados is not None and (elegido is None or criterio_e == "estricto"):
@@ -266,10 +266,10 @@ def procesar_imagen(ruta, mostrar=True):
         # Sigo con la imagen en la escala donde se detectó
         escala, color, gris, caracteres, binaria, criterio = elegido
 
-        if escala > 1:
+        if escala > 1: # re-escalamos la imagen si es que fue agrandada
             print(f"  (se amplió la imagen x{escala} para segmentar mejor los caracteres)")
 
-    if caracteres is None:
+    if caracteres is None: # si no se encontró secuencia de 6 carac en 2 grupos de 3:
         print("  No se encontró una secuencia de 2 grupos de 3 caracteres.")
 
         # Si no se encontró, muestro lo que parece caracter para ver qué falla
@@ -286,7 +286,7 @@ def procesar_imagen(ruta, mostrar=True):
         if mostrar:
             diag = color.copy()
 
-            for c in mejores:
+            for c in mejores: # imprime en la imagen un rectángulo rojo alrededor de cada componente que parece caracter
                 cv2.rectangle(diag, (c["x"], c["y"]), (c["x"] + c["w"], c["y"] + c["h"]), (0, 0, 255), 1)
 
             plt.figure(figsize=(8, 5))
@@ -295,8 +295,8 @@ def procesar_imagen(ruta, mostrar=True):
             plt.axis("off")
             finalizar_figura(f"{ruta.stem}_no_detectada.png")
 
-        return None, []
-
+        return None, [] 
+    # si SÍ se encontraron los caracteres, se calcula el rectángulo que los contiene y se recorta la patente de la imagen original
     x0 = min(c["x"] for c in caracteres)
     x1 = max(c["x"] + c["w"] for c in caracteres)
     y0 = min(c["y"] for c in caracteres)
@@ -309,25 +309,25 @@ def procesar_imagen(ruta, mostrar=True):
     py0 = max(int(y0 - MARGEN_Y * alto), 0)
     py1 = min(int(y1 + MARGEN_Y * alto), gris.shape[0])
 
-    patente = color[py0:py1, px0:px1]
+    patente = color[py0:py1, px0:px1] # recorte de la patente de la imagen original
     print(f"  Patente detectada (criterio {criterio}) en x=[{px0}, {px1}], y=[{py0}, {py1}]")
 
-    img_deteccion = color.copy()
-    cv2.rectangle(img_deteccion, (px0, py0), (px1, py1), (0, 255, 0), 2)
+    img_deteccion = color.copy() # dibuja recuadro verde en imagen (etapas)
+    cv2.rectangle(img_deteccion, (px0, py0), (px1, py1), (0, 255, 0), 2) 
 
     # B) SEGMENTACIÓN DE CARACTERES
     # Otsu sobre el recorte y después cada caracter por su caja
     gris_patente = gris[py0:py1, px0:px1]
     _, binaria_patente = cv2.threshold(gris_patente, 0, 255,
-                                       cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+                                       cv2.THRESH_BINARY + cv2.THRESH_OTSU) # binarizamos recorte de la patente con Otsu (umbral automático)
 
     recortes = []
     img_caracteres = patente.copy()
 
     for c in caracteres:
-        cx0, cy0 = c["x"] - px0, c["y"] - py0
+        cx0, cy0 = c["x"] - px0, c["y"] - py0 # recordamos cada caracter
         recortes.append(binaria_patente[cy0:cy0 + c["h"], cx0:cx0 + c["w"]])
-        cv2.rectangle(img_caracteres, (cx0, cy0), (cx0 + c["w"], cy0 + c["h"]), (0, 0, 255), 1)
+        cv2.rectangle(img_caracteres, (cx0, cy0), (cx0 + c["w"], cy0 + c["h"]), (0, 0, 255), 1) # dibujamos caja en rojo a cada uno
 
     print(f"  Caracteres segmentados: {len(recortes)}")
 
