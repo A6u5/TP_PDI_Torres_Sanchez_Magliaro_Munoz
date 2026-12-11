@@ -5,6 +5,7 @@ Trabajos prácticos del año 2026, 2° semestre.
 |---|---|---|
 | TP N° 1 | [TP_1/](TP_1/) | [TUIA_PDI_TP1_2026_C2.pdf](TP_1/TUIA_PDI_TP1_2026_C2.pdf) |
 | TP N° 2 | [TP_2/](TP_2/) | [TUIA_PDI_TP2_2026_C2.pdf](TP_2/TUIA_PDI_TP2_2026_C2.pdf) |
+| TP N° 3 | [TP_3/](TP_3/) | [TUIA_PDI_TP3_2026_C2.pdf](TP_3/TUIA_PDI_TP3_2026_C2.pdf) |
 
 ## Alumnos
 
@@ -177,3 +178,75 @@ Figuras generadas: `01_original.png` a `09_valor_de_dados.png`.
 
 Figuras generadas por imagen: `imgNN_etapas.png` e `imgNN_caracteres.png`. Si no se
 detecta la patente, se genera `imgNN_no_detectada.png`.
+
+# Trabajo Práctico N° 3
+
+## Ejecución
+
+```bash
+cd TP_3
+python problema.py
+```
+
+Hay que ejecutarlo desde la carpeta `TP_3`, porque las rutas de `material/` y
+`resultados/` son relativas a la carpeta desde la que se corre el script. Procesa
+`ruta_1.mp4` y `ruta_2.mp4` de forma secuencial, informa los resultados por consola y
+guarda todas las salidas en `resultados/`, que se crea sola si no existe. Los archivos
+tienen siempre el mismo nombre, así que cada corrida sobrescribe los de la anterior.
+
+A diferencia de los TP anteriores, este script sí abre ventanas: una con el video que se
+está procesando y una figura con las etapas del primer frame. La tecla `q` interrumpe el
+video en curso (en ese caso el video de salida queda incompleto).
+
+## Estructura
+
+```
+TP_3/
+├── material/
+│   ├── ruta_1.mp4               # videos de entrada (provistos por la cátedra)
+│   ├── ruta_2.mp4
+│   └── ejemplos/                # scripts de ejemplo de la cátedra
+├── resultados/                  # salidas (se regeneran en cada corrida)
+│   ├── ruta_1_carril.mp4
+│   ├── ruta_2_carril.mp4
+│   ├── ruta_1_etapas.png
+│   ├── ruta_2_etapas.png
+│   └── etapas/                  # una imagen por etapa del primer frame de cada video
+└── problema.py
+```
+
+## Problema — Detección de carril
+
+[problema.py](TP_3/problema.py) detecta las dos líneas que delimitan el carril por el que
+circula el auto en `ruta_1.mp4` y `ruta_2.mp4` (960x540, cámara fija dentro del auto) y
+genera un video por cada uno con esas líneas resaltadas en azul. Pipeline por frame:
+
+1. **Escala de grises** y **suavizado gaussiano** (ventana de 5x5) para atenuar la textura
+   del asfalto.
+2. **Detección de bordes** con Canny.
+3. **Dos regiones de interés (ROI) poligonales**, una por línea (izquierda y derecha),
+   aplicadas después de Canny para que el contorno del polígono no se detecte como borde.
+   Como la cámara es fija, los mismos polígonos sirven para ambos videos. El borde
+   superior queda por debajo del horizonte, de modo que el tramo analizado se aproxima
+   con una recta aunque más adelante haya una curva.
+4. **Transformada de Hough** (`cv2.HoughLines`) en cada ROI: se queda con la recta más
+   votada cuyo ángulo `theta` está dentro de un rango válido para cada lado, lo que
+   descarta rectas casi horizontales o verticales (sombras, juntas del asfalto).
+5. **Dibujo** de las rectas en azul sobre una copia del frame y grabación del video. Si
+   en un frame no hay detección en alguno de los lados, no se dibuja esa línea.
+
+Se usa `HoughLines` en lugar de `HoughLinesP` porque devuelve la recta completa: los
+trazos de una línea discontinua suman votos a un mismo `(rho, theta)` y no hace falta
+unir segmentos.
+
+Por consola se informa, para cada video, la resolución y los fps, los parámetros
+`rho` y `theta` de cada línea en el primer frame, la cantidad de frames procesados y en
+cuántos se encontró cada línea (en ambos videos, las dos líneas se detectan en el 100%
+de los frames).
+
+Salidas generadas:
+
+- `ruta_1_carril.mp4` y `ruta_2_carril.mp4`: los videos con el carril resaltado en azul.
+- `ruta_1_etapas.png` y `ruta_2_etapas.png`: figura con todas las etapas del primer frame
+  (original, grises, gaussiano, Canny, ROI izquierda, ROI derecha y resultado).
+- `etapas/`: una imagen por cada etapa del primer frame de cada video.
